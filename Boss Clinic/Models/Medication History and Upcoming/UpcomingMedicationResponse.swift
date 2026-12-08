@@ -39,7 +39,7 @@ struct UpcomingMedication: Codable, Identifiable, Equatable {
 
     let time: String
     let medicationName: String
-    let strength: String
+    let strength: String?
     let status: String
     let medicationID: String
 

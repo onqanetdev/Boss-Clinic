@@ -409,6 +409,7 @@ struct AddMedicationScreen: View {
             if entry.endDate == nil { return fail("Please select an end date\(suffix).") }
         }
 
+        
         addMedicationVM.addMedications(entries: entries)
     }
 

@@ -367,9 +367,11 @@ struct UpcomingReminderRow: View {
                    .font(.custom("Inter18pt-SemiBold", size: 12))
                    .foregroundColor(.white)
 
-               Text(reminder.strength)
-                   .font(.custom("Inter18pt-Regular", size: 10))
-                   .foregroundColor(.white.opacity(0.5))
+               if let strength = reminder.strength, !strength.isEmpty {
+                   Text(strength)
+                       .font(.custom("Inter18pt-Regular", size: 10))
+                       .foregroundColor(.white.opacity(0.5))
+               }
            }
 
            Spacer()

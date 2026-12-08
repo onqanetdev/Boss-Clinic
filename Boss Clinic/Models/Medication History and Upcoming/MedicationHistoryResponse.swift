@@ -69,7 +69,7 @@ struct MedicationData: Codable, Identifiable, Equatable {
     let userID: String
     let name: String
     let medicineType: String
-    let strength: String
+    let strength: String?
     let dose: String
     let frequency: String
     let time: [String]

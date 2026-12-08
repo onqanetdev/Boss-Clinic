@@ -9,11 +9,12 @@ import Foundation
 
 
 
-struct RegisterReqModel: Codable {
-    var name: String
-    var email: String
-    var phone: String
-//    var password: String
-//    var confirmPassword: String
+struct RegisterReqModel {
+    let name: String
+    let email: String
+    let phone: String
+    let password: String
+    let confirmPassword: String
+    let verifyOTP: Bool
 }
 
