@@ -7,25 +7,50 @@
 
 
 import SwiftUI
- 
+
 // MARK: - Model
- 
+
 struct Medication: Identifiable, Hashable {
     let id = UUID()
     let name: String
     let subtitle: String
 }
- 
+
+// MARK: - Colours used on this screen
+
+private enum MedicationColors {
+    static let card        = Color(red: 0.09, green: 0.09, blue: 0.09)
+    static let accent      = Color(red: 0.36, green: 0.80, blue: 0.62)   // pill icon green
+    static let deleteText  = Color(red: 0.95, green: 0.47, blue: 0.47)
+    static let deleteFill  = Color(red: 0.95, green: 0.30, blue: 0.30).opacity(0.12)
+    static let deleteBorder = Color(red: 0.95, green: 0.30, blue: 0.30).opacity(0.35)
+}
+
 // MARK: - Screen
- 
+
 struct AppointmentScreen: View {
+
+    /// true when this screen is pushed from another page (e.g. Today's Schedule).
+    /// false when it's a tab, where there's nothing to go back to.
+    var showsBackButton: Bool = false
+
+    @Environment(\.dismiss) private var dismiss
 
     @State private var showAddMedication = false
     @State private var selectedMedication: ActiveMedication?
 
+    // Edit / Delete
+    @State private var medicationToEdit: ActiveMedication?
+    @State private var showEditMedication = false
+    @State private var medicationToDelete: ActiveMedication?
+    @State private var showDeleteAlert = false
+
     @StateObject private var medicationVM = MedicationListViewModel()
+    @StateObject private var deleteVM = DeleteMedicationViewModel()
 
     @State private var showOfflineAlert = false
+    @State private var showDeleteSuccessAlert = false
+    @State private var deleteSuccessMessage = ""
 
     var body: some View {
 
@@ -36,7 +61,25 @@ struct AppointmentScreen: View {
             VStack(alignment: .leading, spacing: 0) {
 
                 // MARK: Title + Add button
-                HStack {
+                HStack(spacing: 12) {
+                    if showsBackButton {
+                        Button {
+                            dismiss()
+                        } label: {
+                            ZStack {
+                                Circle()
+                                    .fill(Color.white.opacity(0.12))
+                                    .frame(width: 40, height: 40)
+
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundColor(.white)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Back")
+                    }
+
                     Text("All Medications")
                         .font(.custom("Inter24pt-Bold", size: 23))
                         .foregroundColor(.white)
@@ -46,25 +89,22 @@ struct AppointmentScreen: View {
                     Button {
                         showAddMedication = true
                     } label: {
-                        ZStack {
-                            Circle()
-                                .fill(Color.white.opacity(0.12))
-                                .frame(width: 40, height: 40)
-
+                        HStack(spacing: 6) {
                             Image(systemName: "plus")
-                                .font(.system(size: 18, weight: .semibold))
-                                .foregroundColor(.white)
+                                .font(.system(size: 14, weight: .semibold))
+                            Text("Add")
+                                .font(.custom("Inter18pt-SemiBold", size: 15))
                         }
+                        .foregroundColor(.black)
+                        .padding(.horizontal, 18)
+                        .frame(height: 40)
+                        .background(Capsule().fill(Color.white))
                     }
                     .buttonStyle(.plain)
                 }
                 .padding(.top, 20)
                 .padding(.bottom, 16)
                 .padding(.horizontal, 20)
-
-                Divider()
-                    .background(Color.white.opacity(0.2))
-                    .padding(.horizontal, 20)
 
                 if medicationVM.medications.isEmpty && !medicationVM.isLoading {
 
@@ -74,23 +114,31 @@ struct AppointmentScreen: View {
 
                     ScrollView(showsIndicators: false) {
 
-                        LazyVStack(spacing: 0) {
+                        LazyVStack(spacing: 14) {
 
                             ForEach(medicationVM.medications) { medication in
 
-                                MedicationRow(medication: medication) {
-                                    withAnimation(.easeInOut(duration: 0.2)) {
-                                        selectedMedication = medication
+                                MedicationCard(
+                                    medication: medication,
+                                    subtitle: subtitle(for: medication),
+                                    onTap: {
+                                        print("📌 Medication tapped — id: \(medication.id), name: \(medication.name)")
+                                        withAnimation(.easeInOut(duration: 0.2)) {
+                                            selectedMedication = medication
+                                        }
+                                    },
+                                    onEdit: {
+                                        medicationToEdit = medication
+                                        showEditMedication = true
+                                    },
+                                    onDelete: {
+                                        medicationToDelete = medication
+                                        showDeleteAlert = true
                                     }
-                                }
-                                .padding(.horizontal, 20)
+                                )
                                 .onAppear {
                                     medicationVM.fetchNextPageIfNeeded(currentItem: medication)
                                 }
-
-                                Divider()
-                                    .background(Color.white.opacity(0.2))
-                                    .padding(.horizontal, 20)
                             }
 
                             if medicationVM.isLoadingMore {
@@ -101,22 +149,32 @@ struct AppointmentScreen: View {
                                     .frame(maxWidth: .infinity)
                             }
                         }
+                        .padding(.horizontal, 20)
                         .padding(.bottom, 20)
                     }
                     .refreshable {
                         await medicationVM.refreshMedicationList()
                     }
                 }
-            } .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .padding(.bottom, 50)
-            // vstack Ending
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .padding(.bottom, 50)
 
             if medicationVM.isLoading {
-
                 MedicationSkeletonScreen()
             }
 
-            // MARK: Popup overlay
+            // MARK: Deleting overlay
+            if deleteVM.isDeleting {
+                Color.black.opacity(0.4)
+                    .ignoresSafeArea()
+
+                ProgressView()
+                    .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                    .scaleEffect(1.5)
+            }
+
+            // MARK: Detail popup
             if let medication = selectedMedication {
                 Color.black.opacity(0.6)
                     .ignoresSafeArea()
@@ -140,19 +198,62 @@ struct AppointmentScreen: View {
         .navigationDestination(isPresented: $showAddMedication) {
             AddMedicationScreen()
         }
+        .navigationDestination(isPresented: $showEditMedication) {
+            if let medicationToEdit {
+                EditScreen(medication: medicationToEdit)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .medicationUpdated)) { _ in
+            medicationVM.fetchMedicationList(pageNumber: 0, perPageContent: 10, reset: true)
+        }
+        .alert("Delete Medication?", isPresented: $showDeleteAlert, presenting: medicationToDelete) { medication in
+            Button("Delete", role: .destructive) {
+                deleteMedication(medication)
+            }
+            Button("Cancel", role: .cancel) {
+                medicationToDelete = nil
+            }
+        } message: { medication in
+            Text("\(medication.name) and its reminders will be removed. This can't be undone.")
+        }
         .onAppear {
             medicationVM.fetchMedicationList(pageNumber: 0, perPageContent: 10, reset: true)
-
-            if let accessToken = UserDefaults.standard.string(forKey: "accessToken") {
-                print("✅ Access Token: \(accessToken)")
-            } else {
-                print("❌ Access Token not found")
-            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .medicationAdded)) { _ in
+            medicationVM.fetchMedicationList(pageNumber: 0, perPageContent: 10, reset: true)
         }
         .onChange(of: medicationVM.isOffline) { offline in
             if offline {
                 showOfflineAlert = true
             }
+        }
+        // MARK: Delete results
+        .onChange(of: deleteVM.deleteResponse) { response in
+            guard let response else { return }
+            deleteSuccessMessage = response.message
+            showDeleteSuccessAlert = true
+            medicationVM.fetchMedicationList(pageNumber: 0, perPageContent: 10, reset: true)
+        }
+        .onChange(of: deleteVM.isOffline) { offline in
+            if offline {
+                showOfflineAlert = true
+            }
+        }
+        .alert("Medication Deleted", isPresented: $showDeleteSuccessAlert) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text(deleteSuccessMessage)
+        }
+        .alert(
+            "Something Went Wrong",
+            isPresented: Binding(
+                get: { deleteVM.errorMessage != nil },
+                set: { _ in deleteVM.errorMessage = nil }
+            )
+        ) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text(deleteVM.errorMessage ?? "")
         }
         .alert("No Internet Connection", isPresented: $showOfflineAlert) {
             Button("OK", role: .cancel) { }
@@ -164,90 +265,180 @@ struct AppointmentScreen: View {
     // MARK: - Empty state
 
     private var emptyState: some View {
-            VStack(spacing: 10) {
-                ZStack {
-                    Circle()
-                        .fill(Color.white.opacity(0.08))
-                        .frame(width: 72, height: 72)
-     
-                    Image(systemName: "pills")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 28, height: 28)
-                        .foregroundColor(.white.opacity(0.6))
-                }
-                .padding(.bottom, 4)
-     
-                Text("No medications yet")
-                    .font(.custom("Inter18pt-SemiBold", size: 17))
-                    .foregroundColor(.white)
-     
-                Text("Tap the + button above to add your first medication.")
-                    .font(.custom("Inter18pt-Regular", size: 14))
-                    .foregroundColor(Color.white.opacity(0.5))
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .padding(.top, 60)
-        }
+        VStack(spacing: 10) {
+            ZStack {
+                Circle()
+                    .fill(Color.white.opacity(0.08))
+                    .frame(width: 72, height: 72)
 
-    
-}
-
- 
-// MARK: - Row
- 
-private struct MedicationRow: View {
-
-    let medication: ActiveMedication
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 16) {
-                icon(size: 56, iconSize: 26)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(medication.name)
-                        .font(.custom("Inter18pt-SemiBold", size: 14))
-                        .foregroundColor(.white)
-
-                    Text(subtitle)
-                        .font(.custom("Inter18pt-Regular", size: 13))
-                        .foregroundColor(Color.white.opacity(0.5))
-                }
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 15, weight: .semibold))
+                Image(systemName: "pills")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 28, height: 28)
                     .foregroundColor(.white.opacity(0.6))
             }
-            .padding(.vertical, 16)
-        }
-        .buttonStyle(.plain)
-    }
+            .padding(.bottom, 4)
 
-    private var subtitle: String {
-        "\(medication.dose ?? "") \(medication.medicineType ?? "") • \(medication.frequency ?? "")"
-    }
-
-    private func icon(size: CGFloat, iconSize: CGFloat) -> some View {
-        ZStack {
-            Circle()
-                .fill(Color.white.opacity(0.12))
-                .frame(width: size, height: size)
-
-            Image(systemName: "pills.fill")
-                .resizable()
-                .scaledToFit()
-                .frame(width: iconSize, height: iconSize)
+            Text("No medications yet")
+                .font(.custom("Inter18pt-SemiBold", size: 17))
                 .foregroundColor(.white)
+
+            Text("Tap + Add to add your first medication.")
+                .font(.custom("Inter18pt-Regular", size: 14))
+                .foregroundColor(Color.white.opacity(0.5))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.top, 60)
+    }
+
+    // MARK: - Helpers
+
+    /// "1 CREAM · Everyday"
+    private func subtitle(for medication: ActiveMedication) -> String {
+        let dosePart = [medication.dose, medication.medicineType]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+
+        let frequencyPart = readableFrequency(medication.frequency)
+
+        return [dosePart, frequencyPart]
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
+
+    /// "every_two_days" → "Every two days", "everyday" → "Everyday"
+    private func readableFrequency(_ value: String?) -> String {
+        guard let value, !value.isEmpty else { return "" }
+        let spaced = value.replacingOccurrences(of: "_", with: " ").lowercased()
+        return spaced.prefix(1).uppercased() + spaced.dropFirst()
+    }
+
+    /// Calls the delete API. The list refreshes once the response arrives (see onChange above).
+    private func deleteMedication(_ medication: ActiveMedication) {
+        print("📌 Delete medication tapped — id: \(medication.id), name: \(medication.name)")
+        deleteVM.deleteMedication(medicationID: "\(medication.id)")
+        medicationToDelete = nil
     }
 }
 
+
+// MARK: - Medication Card
+
+private struct MedicationCard: View {
+
+    let medication: ActiveMedication
+    let subtitle: String
+    let onTap: () -> Void
+    let onEdit: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+
+            // Top: icon, name, subtitle, chevron — opens the detail popup
+            Button(action: onTap) {
+                HStack(spacing: 16) {
+
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 16)
+                            .fill(MedicationColors.accent.opacity(0.15))
+                            .frame(width: 56, height: 56)
+
+                        Image(systemName: "pill")
+                            .font(.system(size: 22, weight: .medium))
+                            .foregroundColor(MedicationColors.accent)
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(medication.name)
+                            .font(.custom("Inter18pt-SemiBold", size: 17))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+
+                        Text(subtitle)
+                            .font(.custom("Inter18pt-Regular", size: 14))
+                            .foregroundColor(.white.opacity(0.5))
+                            .lineLimit(1)
+                    }
+
+                    Spacer()
+
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.5))
+                }
+                .padding(16)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Divider()
+                .background(Color.white.opacity(0.1))
+                .padding(.horizontal, 16)
+
+            // Bottom: Edit / Delete
+            HStack(spacing: 12) {
+
+                Button(action: onEdit) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 14, weight: .medium))
+                        Text("Edit")
+                            .font(.custom("Inter18pt-SemiBold", size: 15))
+                    }
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 46)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12)
+                            .fill(Color.white.opacity(0.06))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(Color.white.opacity(0.1), lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+
+                Button(action: onDelete) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 14, weight: .medium))
+                        Text("Delete")
+                            .font(.custom("Inter18pt-SemiBold", size: 15))
+                    }
+                    .foregroundColor(MedicationColors.deleteText)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 46)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12)
+                            .fill(MedicationColors.deleteFill)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(MedicationColors.deleteBorder, lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(16)
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 20)
+                .fill(MedicationColors.card)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 20)
+                .stroke(Color.white.opacity(0.1), lineWidth: 1)
+        )
+    }
+}
+
+
+// MARK: - Detail popup
 
 private struct MedicationDetailCard: View {
 
@@ -314,15 +505,13 @@ private struct MedicationDetailCard: View {
 
     private var icon: some View {
         ZStack {
-            Circle()
-                .fill(Color.white.opacity(0.12))
+            RoundedRectangle(cornerRadius: 14)
+                .fill(MedicationColors.accent.opacity(0.15))
                 .frame(width: 48, height: 48)
 
-            Image(systemName: "pills.fill")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 22, height: 22)
-                .foregroundColor(.white)
+            Image(systemName: "pill")
+                .font(.system(size: 20, weight: .medium))
+                .foregroundColor(MedicationColors.accent)
         }
     }
 

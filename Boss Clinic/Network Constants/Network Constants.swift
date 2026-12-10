@@ -35,6 +35,8 @@ enum APIEndpoint: String {
     case medicationType = "patient-medication-type"
     case patientAddMedication = "patient-add-medication"
     case forgotPassword = "forgot-password"
+    case patientDeleteMedication = "patient-delete-medication"
+    case patientEditMedication = "patient-edit-medication"
     
 }
 

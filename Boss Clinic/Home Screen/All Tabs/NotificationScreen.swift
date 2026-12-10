@@ -6,9 +6,9 @@
 //
 
 import SwiftUI
- 
+
 // MARK: - Models
- 
+
 
 enum ReminderStatus: String {
    case upcoming = "Upcoming"
@@ -29,6 +29,12 @@ private struct HistorySection: Identifiable {
 
 struct NotificationScreen: View {
 
+   /// true when this screen is pushed from another page (e.g. Today's Schedule).
+   /// false when it's the Reminders tab, where there's nothing to go back to.
+   var showsBackButton: Bool = false
+
+   @Environment(\.dismiss) private var dismiss
+
    private enum ReminderTab: String, CaseIterable {
        case upcoming = "Upcoming"
        case history = "History"
@@ -37,7 +43,7 @@ struct NotificationScreen: View {
    @State private var selectedTab: ReminderTab = .upcoming
 
    @StateObject private var viewModel = MedicationOverviewViewModel()
-    
+
     @State private var showOfflineAlert = false
 
     var body: some View {
@@ -50,10 +56,30 @@ struct NotificationScreen: View {
             VStack(alignment: .leading, spacing: 24) {
 
                 // MARK: Title — fixed, never scrolls
-                Text("Reminders")
-                    .font(.custom("Inter24pt-Bold", size: 28))
-                    .foregroundColor(.white)
-                    .padding(.top, 20)
+                HStack(spacing: 12) {
+                    if showsBackButton {
+                        Button {
+                            dismiss()
+                        } label: {
+                            ZStack {
+                                Circle()
+                                    .fill(Color.white.opacity(0.12))
+                                    .frame(width: 40, height: 40)
+
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundColor(.white)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Back")
+                    }
+
+                    Text("Reminders")
+                        .font(.custom("Inter24pt-Bold", size: 28))
+                        .foregroundColor(.white)
+                }
+                .padding(.top, 20)
 
                 // MARK: Segmented control — fixed, never scrolls
                 segmentedControl
@@ -92,7 +118,7 @@ struct NotificationScreen: View {
         } message: {
             Text("Please check your internet connection and try again.")
         }
-        
+
         .navigationBarBackButtonHidden(true)
     }
    // MARK: - Upcoming List
@@ -209,8 +235,8 @@ struct NotificationScreen: View {
        .padding(.vertical, 16)
    }
 
-    
-    
+
+
     private var groupedHistory: [HistorySection] {
 
         // Preserves API order and groups items sharing the same scheduledDate
@@ -249,8 +275,8 @@ struct NotificationScreen: View {
             return HistorySection(id: key, headerLabel: headerLabel, items: items)
         }
     }
-    
-    
+
+
    // MARK: - Pagination triggers
 
    private func isLastUpcomingItem(section: UpcomingMedicationDate, index: Int) -> Bool {
@@ -301,8 +327,6 @@ struct NotificationScreen: View {
 
                            viewModel.resetHistory()
                            viewModel.fetchMedicationOverview(type: "history")
-                           //print("The day is: ", viewModel.historyItems[0].date)
-                          // print("The Date is: ", viewModel.historyItems[0].day)
                        }
                    }
            }
@@ -432,16 +456,9 @@ struct HistoryReminderRow: View {
    }
 }
 
-
-
-
-
-
-
-
-
 #Preview {
    NavigationStack {
        NotificationScreen()
    }
 }
+

@@ -330,7 +330,7 @@ struct AddMedicationScreen: View {
 
                 Spacer()
 
-                Text(target.field == .start ? "Start Date" : "End Date")
+                Text(target.field == .start ? "Medicine Start Date" : "Medicine End Date")
                     .font(.custom("Inter18pt-SemiBold", size: 16))
                     .foregroundColor(.white)
 
@@ -506,10 +506,10 @@ private struct MedicineFormCard: View {
             // 5 + 6. Start date / End date
             // Total prescribed days is calculated from these two dates (not shown).
             HStack(alignment: .top, spacing: 12) {
-                FormField("Start Date") {
+                FormField("Medicine Start Date") {
                     DateButton(date: entry.startDate) { onPickDate(.start) }
                 }
-                FormField("End Date") {
+                FormField("Medicine End Date") {
                     DateButton(date: entry.endDate) { onPickDate(.end) }
                 }
             }
