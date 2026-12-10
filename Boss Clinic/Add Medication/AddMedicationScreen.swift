@@ -358,14 +358,32 @@ struct AddMedicationScreen: View {
 
     // MARK: - Actions
 
+    
+    
     /// End date can't be before the start date
+//    private func dateRange(for target: DatePickerTarget) -> PartialRangeFrom<Date> {
+//        guard target.field == .end,
+//              let entry = entries.first(where: { $0.id == target.entryID }) else {
+//            return Date.distantPast...
+//        }
+//        return Calendar.current.startOfDay(for: entry.startDate)...
+//    }
+    
+    
+    /// Start Date: today onwards.
+    /// End Date: from the start date onwards (and never before today).
     private func dateRange(for target: DatePickerTarget) -> PartialRangeFrom<Date> {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+
         guard target.field == .end,
               let entry = entries.first(where: { $0.id == target.entryID }) else {
-            return Date.distantPast...
+            return today...
         }
-        return Calendar.current.startOfDay(for: entry.startDate)...
+
+        return max(today, calendar.startOfDay(for: entry.startDate))...
     }
+    
 
     private func openDatePicker(for entry: AddMedicationEntry, field: DatePickerTarget.Field) {
         tempDate = field == .start ? entry.startDate : (entry.endDate ?? entry.startDate)

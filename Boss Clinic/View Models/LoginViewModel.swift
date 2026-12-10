@@ -11,47 +11,10 @@ import Foundation
 class LoginViewModel: ObservableObject {
 
     @Published var isLoading: Bool = false
-    @Published var otpResponse: OTPResponse? = nil
+    @Published var loginResponse: EmailLoginResponse? = nil
     @Published var errorMessage: String? = nil
-    @Published var isOTPSent: Bool = false
+    @Published var isLoginSuccessful: Bool = false
     @Published var isOffline: Bool = false
-
-    // Email + password login
-    @Published var emailLoginResponse: EmailLoginResponse? = nil
-    @Published var isEmailLoginSuccessful: Bool = false
-
-    var loginReqModel = LoginReqModel(phone: "")
-
-    // MARK: - Login with phone (OTP)
-
-    func loginUser(loginReqModel: LoginReqModel) {
-
-        isLoading = true
-        errorMessage = nil
-        isOffline = false
-
-        LoginAPICaller.shared.loginUser(phone: loginReqModel.phone) { [weak self] result in
-
-            guard let self = self else { return }
-
-            self.isLoading = false
-
-            switch result {
-
-            case .success(let response):
-
-                self.otpResponse = response
-                self.isOTPSent = true
-
-                print("✅ \(response.message)")
-                print("📱 Phone: \(response.data.phone)")
-                print("🔐 OTP: \(response.data.otp)")
-
-            case .failure(let error):
-                self.handle(error)
-            }
-        }
-    }
 
     // MARK: - Login with email + password
 
@@ -60,7 +23,7 @@ class LoginViewModel: ObservableObject {
         isLoading = true
         errorMessage = nil
         isOffline = false
-        isEmailLoginSuccessful = false
+        isLoginSuccessful = false
 
         LoginAPICaller.shared.loginWithEmail(
             email: emailLoginReqModel.email,
@@ -75,30 +38,25 @@ class LoginViewModel: ObservableObject {
 
             case .success(let response):
 
-                self.emailLoginResponse = response
-                self.isEmailLoginSuccessful = true
+                self.loginResponse = response
+                self.isLoginSuccessful = true
 
                 print("✅ \(response.message)")
                 print("👤 User: \(response.data.user.name)")
 
             case .failure(let error):
-                self.handle(error)
+
+                switch error {
+                case .noInternet:
+                    self.isOffline = true
+
+                case .validationError(let message):
+                    self.errorMessage = message
+
+                default:
+                    self.errorMessage = error.localizedDescription
+                }
             }
-        }
-    }
-
-    // MARK: - Error handling
-
-    private func handle(_ error: NetworkError) {
-        switch error {
-        case .noInternet:
-            isOffline = true
-
-        case .validationError(let message):
-            errorMessage = message
-
-        default:
-            errorMessage = error.localizedDescription
         }
     }
 }

@@ -9,11 +9,9 @@ import SwiftUI
 import FirebaseMessaging
 
 
-
 struct SignUpView: View {
 
-    /// Called once the user is registered and logged in
-    /// (directly, or after OTP verification).
+    /// Called once the user is registered and logged in.
     var onSignUpSuccess: () -> Void
 
     @State private var fullName = ""
@@ -21,28 +19,15 @@ struct SignUpView: View {
     @State private var email = ""
     @State private var password = ""
     @State private var confirmPassword = ""
-    @State private var otp = ""
-
-    /// Ticked → backend sends an OTP and the user verifies it on the next step.
-    /// Unticked → backend registers and returns a token straight away.
-    @State private var verifyWithOTP = false
 
     @State private var signUpPhoneError: String? = nil
     @State private var emailError: String? = nil
     @State private var passwordError: String? = nil
     @State private var confirmPasswordError: String? = nil
 
-    /// Once registration succeeds with OTP, we swap the form for an OTP entry step.
-    @State private var showOTPField = false
-
     @StateObject private var registerVM = RegisterViewModel()
-    @StateObject private var verifyOTPVM = VerifyOTPViewModel()
-
     @StateObject private var fcmVM = FCMViewModel()
     @State private var showOfflineAlert = false
-
-    @State private var showOTPSentAlert = false
-    @State private var otpSentMessage = ""
 
     private let minimumPasswordLength = 8
 
@@ -50,136 +35,102 @@ struct SignUpView: View {
         ZStack {
             VStack(alignment: .leading) {
 
-                if showOTPField {
-
-                    // MARK: OTP
-                    Text("OTP")
-                        .font(.custom("Inter18pt-SemiBold", size: 16))
-                        .foregroundColor(Color.white)
-                        .padding(.bottom, 5)
-
-                    Text("We've sent a code to registered email.")
-                        .font(.custom("Inter18pt-Regular", size: 12))
-                        .foregroundColor(.white.opacity(0.7))
-                        .padding(.bottom, 5)
-
-                    CustomTextField(
-                        text: $otp,
-                        placeholder: "Enter the OTP",
-                        prefixImage: "password",
-                        keyboardType: .numberPad,
-                        textContentType: .oneTimeCode
-                    )
-                    .padding(.bottom, 20)
-
-                    PrimaryButton(title: "Verify OTP") {
-                        handleVerifyOTPTap()
-                    }
-                    .padding(.top, 20)
-
-                } else {
-
-                    // MARK: Full Name
-                    Text("Full Name")
-                        .font(.custom("Inter18pt-SemiBold", size: 16))
-                        .foregroundColor(Color.white)
-                        .padding(.bottom, 5)
-
-                    CustomTextField(
-                        text: $fullName,
-                        placeholder: "Enter your full name",
-                        prefixImage: "user"
-                    )
+                // MARK: Full Name
+                Text("Full Name")
+                    .font(.custom("Inter18pt-SemiBold", size: 16))
+                    .foregroundColor(Color.white)
                     .padding(.bottom, 5)
 
-                    // MARK: Phone
-                    Text("Phone")
-                        .font(.custom("Inter18pt-SemiBold", size: 16))
-                        .foregroundColor(Color.white)
-                        .padding(.bottom, 5)
+                CustomTextField(
+                    text: $fullName,
+                    placeholder: "Enter your full name",
+                    prefixImage: "user"
+                )
+                .padding(.bottom, 5)
 
-                    CustomTextField(
-                        text: $phone,
-                        placeholder: "Enter your phone",
-                        prefixImage: "telephone",
-                        keyboardType: .phonePad,
-                        textContentType: .telephoneNumber
-                    )
-                    .onChange(of: phone) { newValue in
-                        phone = String(newValue.filter(\.isNumber).prefix(10))
-                    }
+                // MARK: Phone
+                Text("Phone")
+                    .font(.custom("Inter18pt-SemiBold", size: 16))
+                    .foregroundColor(Color.white)
                     .padding(.bottom, 5)
 
-                    if let signUpPhoneError {
-                        errorText(signUpPhoneError)
-                    }
-
-                    // MARK: Email
-                    Text("Email")
-                        .font(.custom("Inter18pt-SemiBold", size: 16))
-                        .foregroundColor(Color.white)
-                        .padding(.bottom, 5)
-
-                    CustomTextField(
-                        text: $email,
-                        placeholder: "Enter your email",
-                        prefixImage: "mailbox",
-                        keyboardType: .emailAddress,
-                        textContentType: .emailAddress
-                    )
-                    .padding(.bottom, 5)
-
-                    if let emailError {
-                        errorText(emailError)
-                    }
-
-                    // MARK: Password
-                    Text("Password")
-                        .font(.custom("Inter18pt-SemiBold", size: 16))
-                        .foregroundColor(Color.white)
-                        .padding(.bottom, 5)
-
-                    PasswordField(
-                        text: $password,
-                        placeholder: "Enter your password",
-                        contentType: .newPassword
-                    )
-                    .padding(.bottom, 5)
-
-                    if let passwordError {
-                        errorText(passwordError)
-                    }
-
-                    // MARK: Confirm Password
-                    Text("Confirm Password")
-                        .font(.custom("Inter18pt-SemiBold", size: 16))
-                        .foregroundColor(Color.white)
-                        .padding(.bottom, 5)
-
-                    PasswordField(
-                        text: $confirmPassword,
-                        placeholder: "Re-enter your password",
-                        contentType: .newPassword
-                    )
-                    .padding(.bottom, 5)
-
-                    if let confirmPasswordError {
-                        errorText(confirmPasswordError)
-                    }
-
-                    // MARK: Verify with OTP
-                    verifyOTPCheckbox
-                        .padding(.top, 10)
-
-                    PrimaryButton(title: "Sign Up") {
-                        handleSignUpTap()
-                    }
-                    .padding(.top, 20)
+                CustomTextField(
+                    text: $phone,
+                    placeholder: "Enter your phone",
+                    prefixImage: "telephone",
+                    keyboardType: .phonePad,
+                    textContentType: .telephoneNumber
+                )
+                .onChange(of: phone) { newValue in
+                    phone = String(newValue.filter(\.isNumber).prefix(10))
                 }
+                .padding(.bottom, 5)
+
+                if let signUpPhoneError {
+                    errorText(signUpPhoneError)
+                }
+
+                // MARK: Email
+                Text("Email")
+                    .font(.custom("Inter18pt-SemiBold", size: 16))
+                    .foregroundColor(Color.white)
+                    .padding(.bottom, 5)
+
+                CustomTextField(
+                    text: $email,
+                    placeholder: "Enter your email",
+                    prefixImage: "mailbox",
+                    keyboardType: .emailAddress,
+                    textContentType: .emailAddress
+                )
+                .padding(.bottom, 5)
+
+                if let emailError {
+                    errorText(emailError)
+                }
+
+                // MARK: Password
+                Text("Password")
+                    .font(.custom("Inter18pt-SemiBold", size: 16))
+                    .foregroundColor(Color.white)
+                    .padding(.bottom, 5)
+
+                PasswordField(
+                    text: $password,
+                    placeholder: "Enter your password",
+                    contentType: .newPassword
+                )
+                .padding(.bottom, 5)
+
+                if let passwordError {
+                    errorText(passwordError)
+                }
+
+                // MARK: Confirm Password
+                Text("Confirm Password")
+                    .font(.custom("Inter18pt-SemiBold", size: 16))
+                    .foregroundColor(Color.white)
+                    .padding(.bottom, 5)
+
+                PasswordField(
+                    text: $confirmPassword,
+                    placeholder: "Re-enter your password",
+                    contentType: .newPassword
+                )
+                .padding(.bottom, 5)
+
+                if let confirmPasswordError {
+                    errorText(confirmPasswordError)
+                }
+
+                PrimaryButton(title: "Sign Up") {
+                    handleSignUpTap()
+                }
+                .padding(.top, 20)
             }
 
             // Loader Overlay
-            if registerVM.isLoading || verifyOTPVM.isLoading {
+            if registerVM.isLoading {
                 ZStack {
                     Color.black.opacity(0.4)
                         .ignoresSafeArea()
@@ -188,11 +139,6 @@ struct SignUpView: View {
                         .progressViewStyle(CircularProgressViewStyle(tint: .white))
                         .scaleEffect(1.5)
                 }
-            }
-        }
-        .onChange(of: verifyOTPVM.isOffline) { offline in
-            if offline {
-                showOfflineAlert = true
             }
         }
         .onChange(of: registerVM.isOffline) { offline in
@@ -211,40 +157,15 @@ struct SignUpView: View {
             Text("Please check your internet connection and try again.")
         }
 
-        // MARK: Registration finished
+        // MARK: Registration finished → log in with the returned token
         .onChange(of: registerVM.isRegistrationSuccessful) { success in
             guard success, let data = registerVM.registerResponse?.data else { return }
 
-            if verifyWithOTP {
-
-                // OTP sent → move to the OTP step, Verify OTP API is called from there
-                withAnimation {
-                    showOTPField = true
-                }
-
-                otpSentMessage = data.message
-                    ?? "OTP has been sent. Please verify to complete registration."
-                showOTPSentAlert = true
-
-            } else if let token = data.token {
-
-                // No OTP → API already returned a token, log the user in directly
+            if let token = data.token {
                 completeLogin(token: token, userName: data.user?.name)
-
             } else {
-
                 registerVM.errorMessage = "Your account was created. Please log in to continue."
             }
-        }
-
-        // MARK: OTP verified
-        .onChange(of: verifyOTPVM.isLoginSuccessful) { success in
-            guard success else { return }
-
-            completeLogin(
-                token: verifyOTPVM.loginResponse?.data.token,
-                userName: verifyOTPVM.loginResponse?.data.user.name
-            )
         }
         .alert(
             "Alert!",
@@ -257,55 +178,6 @@ struct SignUpView: View {
         } message: {
             Text(registerVM.errorMessage ?? "")
         }
-        .alert(
-            "Alert!",
-            isPresented: Binding(
-                get: { verifyOTPVM.errorMessage != nil },
-                set: { _ in verifyOTPVM.errorMessage = nil }
-            )
-        ) {
-            Button("OK", role: .cancel) { }
-        } message: {
-            Text(verifyOTPVM.errorMessage ?? "")
-        }
-
-        .alert("OTP Sent", isPresented: $showOTPSentAlert) {
-            Button("OK", role: .cancel) { }
-        } message: {
-            Text(otpSentMessage)
-        }
-    }
-
-    // MARK: - Verify with OTP checkbox
-
-    private var verifyOTPCheckbox: some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.15)) {
-                verifyWithOTP.toggle()
-            }
-        } label: {
-            HStack(alignment: .top, spacing: 10) {
-
-                Image(systemName: verifyWithOTP ? "checkmark.square.fill" : "square")
-                    .font(.system(size: 20))
-                    .foregroundColor(verifyWithOTP ? .white : .white.opacity(0.5))
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Verify with OTP")
-                        .font(.custom("Inter18pt-SemiBold", size: 14))
-                        .foregroundColor(.white)
-
-                    Text("We'll send a one-time code to your email to confirm your account.")
-                        .font(.custom("Inter18pt-Regular", size: 12))
-                        .foregroundColor(.white.opacity(0.5))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                Spacer(minLength: 0)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 
     // MARK: - Helpers
@@ -319,23 +191,20 @@ struct SignUpView: View {
 
     /// Saves the token + user name, registers the FCM token,
     /// then hands over to SessionManager via onSignUpSuccess.
-    private func completeLogin(token: String?, userName: String?) {
+    private func completeLogin(token: String, userName: String?) {
 
-        if let token {
+        UserDefaults.standard.set(token, forKey: "accessToken")
+        UserDefaults.standard.set(userName, forKey: "loginUserName")
+        print("✅ Access Token Saved")
 
-            UserDefaults.standard.set(token, forKey: "accessToken")
-            UserDefaults.standard.set(userName, forKey: "loginUserName")
-            print("✅ Access Token Saved")
+        if let fcmToken = Messaging.messaging().fcmToken {
 
-            if let fcmToken = Messaging.messaging().fcmToken {
+            print("📲 FCM Token: \(fcmToken)")
+            fcmVM.saveFCMToken(fcmToken)
 
-                print("📲 FCM Token: \(fcmToken)")
-                fcmVM.saveFCMToken(fcmToken)
+        } else {
 
-            } else {
-
-                print("⚠️ FCM Token not available.")
-            }
+            print("⚠️ FCM Token not available.")
         }
 
         onSignUpSuccess()
@@ -379,18 +248,12 @@ struct SignUpView: View {
             phone: phone,
             password: password,
             confirmPassword: confirmPassword,
-            verifyOTP: verifyWithOTP
+            verifyOTP: false   // always false — no OTP step on sign up
         )
 
         registerVM.registerNewUser(registerReqModel: request)
     }
-
-    private func handleVerifyOTPTap() {
-        let request = VerifyOTPReqModel(
-            phone: phone,
-            otp: otp
-        )
-
-        verifyOTPVM.verifyOTP(verifyOTPReqModel: request)
-    }
 }
+
+
+
