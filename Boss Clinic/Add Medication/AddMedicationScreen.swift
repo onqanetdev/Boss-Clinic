@@ -7,6 +7,67 @@
 
 import SwiftUI
 
+// MARK: - Frequency
+
+/// How many times a day the medicine is taken.
+/// The number of timing boxes always matches the frequency.
+enum DoseFrequency: String, CaseIterable {
+    case once
+    case twice
+    case thrice
+
+    /// Shown in the dropdown
+    var label: String {
+        switch self {
+        case .once:   return "Once daily"
+        case .twice:  return "Twice daily"
+        case .thrice: return "Three times daily"
+        }
+    }
+
+    /// Sent to the API as "frequency"
+    var apiValue: String {
+        switch self {
+        case .once:   return "once_daily"
+        case .twice:  return "twice_daily"
+        case .thrice: return "three_times_daily"
+        }
+    }
+
+    /// Doses per day
+    var count: Int {
+        switch self {
+        case .once:   return 1
+        case .twice:  return 2
+        case .thrice: return 3
+        }
+    }
+
+    /// Pre-filled timings
+    /// Once   → 8:00 AM
+    /// Twice  → 8:00 AM, 8:00 PM            (12 hr apart)
+    /// Thrice → 8:00 AM, 4:00 PM, 12:00 AM  (8 hr apart)
+    var defaultTimes: [MedicationTimeEntry] {
+        switch self {
+        case .once:
+            return [
+                MedicationTimeEntry(hour: 8, minute: 0, period: "AM")
+            ]
+        case .twice:
+            return [
+                MedicationTimeEntry(hour: 8, minute: 0, period: "AM"),
+                MedicationTimeEntry(hour: 8, minute: 0, period: "PM")
+            ]
+        case .thrice:
+            return [
+                MedicationTimeEntry(hour: 8, minute: 0, period: "AM"),
+                MedicationTimeEntry(hour: 4, minute: 0, period: "PM"),
+                MedicationTimeEntry(hour: 12, minute: 0, period: "AM")
+            ]
+        }
+    }
+}
+
 // MARK: - Form Models
 
 struct MedicationTimeEntry: Identifiable, Hashable {
@@ -30,31 +91,36 @@ struct MedicationTimeEntry: Identifiable, Hashable {
         if period == "PM" { h += 12 }
         return h
     }
-
-    /// One hour after this time — used as the default for a newly added time
-    var nextHour: MedicationTimeEntry {
-        let next24 = (hour24 + 1) % 24
-        let next12 = next24 % 12 == 0 ? 12 : next24 % 12
-        return MedicationTimeEntry(hour: next12, minute: minute, period: next24 >= 12 ? "PM" : "AM")
-    }
 }
 
 struct AddMedicationEntry: Identifiable {
     let id = UUID()
     var type = ""
-    var frequency = ""
-    var times: [MedicationTimeEntry] = [MedicationTimeEntry(hour: 8, minute: 0, period: "AM")]
+    var doseFrequency: DoseFrequency?        // picked by the user — drives the timing boxes
+    var times: [MedicationTimeEntry] = []    // filled when a frequency is picked
     var startDate = Date()
-    var endDate: Date?     // picked by the user
-    var takenDoses = ""    // doses already bought — entered by the user
+    var endDate: Date?                       // picked by the user
+    var takenDoses = ""                      // doses already bought — entered by the user
+
+    /// Sent to the API as "frequency" ("once" / "twice" / "thrice")
+    var frequency: String { doseFrequency?.apiValue ?? "" }
+
+    /// Changing the frequency resets the timing boxes to the pre-filled times.
+    mutating func setFrequency(_ newFrequency: DoseFrequency?) {
+        guard newFrequency != doseFrequency else { return }
+        doseFrequency = newFrequency
+        times = newFrequency?.defaultTimes ?? []
+    }
 
     // MARK: Calculated values
+    // All computed, so they update instantly when frequency, end date
+    // or doses purchased change.
 
-    /// 3 timings → 3 doses a day
-    var dosesPerDay: Int { times.count }
+    /// Once → 1, Twice → 2, Thrice → 3
+    var dosesPerDay: Int { doseFrequency?.count ?? 0 }
 
     /// Total prescribed days = start → end, counting both days
-    /// e.g. start 13/10, end 17/10 → 5 days. Not shown to the user.
+    /// e.g. start 13/10, end 17/10 → 5 days
     var totalDaysValue: Int {
         guard let endDate else { return 0 }
         let calendar = Calendar.current
@@ -66,20 +132,11 @@ struct AddMedicationEntry: Identifiable {
 
     var takenDosesValue: Int { Int(takenDoses) ?? 0 }
 
-    /// Total medication = total days × doses per day
+    /// Total doses = total days × frequency
     var totalMedication: Int { totalDaysValue * dosesPerDay }
 
-    /// Remaining stock = total medication − doses taken
+    /// Doses left to buy = (total days × frequency) − doses purchased
     var remainingStock: Int { max(totalMedication - takenDosesValue, 0) }
-
-    var dosageText: String {
-        dosesPerDay == 1 ? "1 time a day" : "\(dosesPerDay) times a day"
-    }
-
-    mutating func addTime() {
-        let newTime = times.last?.nextHour ?? MedicationTimeEntry()
-        times.append(newTime)
-    }
 }
 
 private struct DatePickerTarget: Identifiable {
@@ -145,8 +202,6 @@ struct AddMedicationScreen: View {
                                     index: index,
                                     typeOptions: medicationTypeVM.medicationTypes,
                                     isLoadingTypes: medicationTypeVM.isLoading,
-                                    frequencyOptions: medicationTypeVM.medicationFrequencies,
-                                    isLoadingFrequencies: medicationTypeVM.isLoadingFrequencies,
                                     canRemove: entries.count > 1,
                                     onRemove: { removeEntry(id: entry.id) },
                                     onPickDate: { field in openDatePicker(for: entry, field: field) }
@@ -181,9 +236,8 @@ struct AddMedicationScreen: View {
             if medicationTypeVM.medicationTypes.isEmpty {
                 medicationTypeVM.fetchMedicationTypes()
             }
-            if medicationTypeVM.medicationFrequencies.isEmpty {
-                medicationTypeVM.fetchMedicationFrequencies()
-            }
+            // Frequency is now a fixed list (Once / Twice / Thrice),
+            // so the frequency API is no longer called here.
         }
         .onChange(of: medicationTypeVM.isOffline) { offline in
             if offline {
@@ -358,18 +412,6 @@ struct AddMedicationScreen: View {
 
     // MARK: - Actions
 
-    
-    
-    /// End date can't be before the start date
-//    private func dateRange(for target: DatePickerTarget) -> PartialRangeFrom<Date> {
-//        guard target.field == .end,
-//              let entry = entries.first(where: { $0.id == target.entryID }) else {
-//            return Date.distantPast...
-//        }
-//        return Calendar.current.startOfDay(for: entry.startDate)...
-//    }
-    
-    
     /// Start Date: today onwards.
     /// End Date: from the start date onwards (and never before today).
     private func dateRange(for target: DatePickerTarget) -> PartialRangeFrom<Date> {
@@ -383,7 +425,6 @@ struct AddMedicationScreen: View {
 
         return max(today, calendar.startOfDay(for: entry.startDate))...
     }
-    
 
     private func openDatePicker(for entry: AddMedicationEntry, field: DatePickerTarget.Field) {
         tempDate = field == .start ? entry.startDate : (entry.endDate ?? entry.startDate)
@@ -419,15 +460,13 @@ struct AddMedicationScreen: View {
             let suffix = entries.count > 1 ? " for Medicine \(i + 1)" : ""
 
             if entry.type.isEmpty { return fail("Please select a medication type\(suffix).") }
-            if entry.frequency.isEmpty { return fail("Please select a frequency\(suffix).") }
-            if entry.times.isEmpty { return fail("Please add at least one time\(suffix).") }
+            if entry.doseFrequency == nil { return fail("Please select a frequency\(suffix).") }
             if Set(entry.times.map(\.apiValue)).count != entry.times.count {
                 return fail("Each medication time must be different\(suffix).")
             }
             if entry.endDate == nil { return fail("Please select an end date\(suffix).") }
         }
 
-        
         addMedicationVM.addMedications(entries: entries)
     }
 
@@ -445,11 +484,22 @@ private struct MedicineFormCard: View {
     let index: Int
     let typeOptions: [MedicationTypeOption]
     let isLoadingTypes: Bool
-    let frequencyOptions: [MedicationTypeOption]
-    let isLoadingFrequencies: Bool
     let canRemove: Bool
     let onRemove: () -> Void
     let onPickDate: (DatePickerTarget.Field) -> Void
+
+    /// Bridges the String-based dropdown to the DoseFrequency enum.
+    /// Picking a new frequency rebuilds the timing boxes.
+    private var frequencyBinding: Binding<String> {
+        Binding(
+            get: { entry.doseFrequency?.rawValue ?? "" },
+            set: { newValue in
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    entry.setFrequency(DoseFrequency(rawValue: newValue))
+                }
+            }
+        )
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -475,7 +525,7 @@ private struct MedicineFormCard: View {
                 }
             }
 
-            // 1 + 2. Type / Frequency
+            // Type / Frequency
             HStack(alignment: .top, spacing: 12) {
                 FormField("Medication Type") {
                     DropdownField(placeholder: isLoadingTypes ? "Loading..." : "Select Type",
@@ -487,23 +537,19 @@ private struct MedicineFormCard: View {
                     .disabled(isLoadingTypes || typeOptions.isEmpty)
                 }
                 FormField("Frequency") {
-                    DropdownField(placeholder: isLoadingFrequencies ? "Loading..." : "Select frequency",
-                                  selection: $entry.frequency,
-                                  options: frequencyOptions.map(\.value),
+                    DropdownField(placeholder: "Select frequency",
+                                  selection: frequencyBinding,
+                                  options: DoseFrequency.allCases.map(\.rawValue),
                                   displayText: { value in
-                                      frequencyOptions.first(where: { $0.value == value })?.label ?? value
+                                      DoseFrequency(rawValue: value)?.label ?? value
                                   })
-                    .disabled(isLoadingFrequencies || frequencyOptions.isEmpty)
                 }
             }
 
-            // 3. Timings (multiple)
+            // Timings — one box per dose, set by the frequency
             timesSection
 
-            // Dosage (doses per day = number of timings) is still calculated and
-            // sent to the API as "dose", just not shown to the user.
-
-            // 5 + 6. Start date / End date
+            // Start date / End date
             // Total prescribed days is calculated from these two dates (not shown).
             HStack(alignment: .top, spacing: 12) {
                 FormField("Medicine Start Date") {
@@ -514,16 +560,12 @@ private struct MedicineFormCard: View {
                 }
             }
 
-//            FormField("Total Doses Needed", hint: "Doses required to complete the full course") {
-//                ReadOnlyField(value: "\(entry.totalMedication)")
-//            }
-
-            // 7. Doses purchased (input) / Doses left to buy (calculated)
+            // Doses purchased (input) / Doses left to buy (calculated)
             HStack(alignment: .top, spacing: 12) {
-                FormField("Doses Purchased", hint: "Doses you have already bought") {
+                FormField("Doses Purchased") {
                     InputField(placeholder: "0", text: $entry.takenDoses, keyboard: .numberPad, digitsOnly: true)
                 }
-                FormField("Doses Left to Buy", hint: "Doses you still need to buy") {
+                FormField("Doses Left to Buy") {
                     ReadOnlyField(value: "\(entry.remainingStock)")
                 }
             }
@@ -546,64 +588,49 @@ private struct MedicineFormCard: View {
                 .font(.custom("Inter18pt-Regular", size: 13))
                 .foregroundColor(.gray)
 
-            ForEach($entry.times) { $time in
-                let timeID = time.id
+            if entry.times.isEmpty {
 
-                HStack(spacing: 8) {
-                    CompactMenu(title: "\(time.hour)",
-                                options: (1...12).map { "\($0)" }) {
-                        time.hour = Int($0) ?? 12
-                    }
+                Text("Select a frequency to set the timings.")
+                    .font(.custom("Inter18pt-Regular", size: 13))
+                    .foregroundColor(.white.opacity(0.35))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .formFieldStyle()
 
-                    Text(":")
-                        .font(.custom("Inter18pt-SemiBold", size: 14))
-                        .foregroundColor(.white.opacity(0.5))
+            } else {
 
-                    CompactMenu(title: String(format: "%02d", time.minute),
-                                options: (0..<60).map { String(format: "%02d", $0) }) {
-                        time.minute = Int($0) ?? 0
-                    }
+                ForEach($entry.times) { $time in
 
-                    CompactMenu(title: time.period, options: ["AM", "PM"]) {
-                        time.period = $0
-                    }
+                    let index = entry.times.firstIndex(where: { $0.id == time.id }) ?? 0
 
-                    Spacer()
+                    HStack(spacing: 8) {
 
-                    if entry.times.count > 1 {
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                entry.times.removeAll { $0.id == timeID }
-                            }
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundColor(.red.opacity(0.85))
-                                .frame(width: 32, height: 32)
-                                .background(Color.red.opacity(0.12))
-                                .clipShape(Circle())
+                        Text("Dose \(index + 1)")
+                            .font(.custom("Inter18pt-Regular", size: 13))
+                            .foregroundColor(.white.opacity(0.5))
+                            .frame(width: 52, alignment: .leading)
+
+                        CompactMenu(title: "\(time.hour)",
+                                    options: (1...12).map { "\($0)" }) {
+                            time.hour = Int($0) ?? 12
                         }
-                        .buttonStyle(.plain)
+
+                        Text(":")
+                            .font(.custom("Inter18pt-SemiBold", size: 14))
+                            .foregroundColor(.white.opacity(0.5))
+
+                        CompactMenu(title: String(format: "%02d", time.minute),
+                                    options: (0..<60).map { String(format: "%02d", $0) }) {
+                            time.minute = Int($0) ?? 0
+                        }
+
+                        CompactMenu(title: time.period, options: ["AM", "PM"]) {
+                            time.period = $0
+                        }
+
+                        Spacer()
                     }
                 }
             }
-
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    entry.addTime()
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 12, weight: .semibold))
-                    Text("Add Time")
-                        .font(.custom("Inter18pt-SemiBold", size: 13))
-                }
-                .foregroundColor(.white.opacity(0.8))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.top, 2)
         }
     }
 }
@@ -612,12 +639,10 @@ private struct MedicineFormCard: View {
 
 private struct FormField<Content: View>: View {
     let title: String
-    //let hint: String?
     let content: Content
 
-    init(_ title: String, hint: String? = nil, @ViewBuilder content: () -> Content) {
+    init(_ title: String, @ViewBuilder content: () -> Content) {
         self.title = title
-       // self.hint = hint
         self.content = content()
     }
 
@@ -630,14 +655,6 @@ private struct FormField<Content: View>: View {
                 .minimumScaleFactor(0.85)
 
             content
-
-            // Small helper line under the field explaining what it means
-//            if let hint {
-//                Text(hint)
-//                    .font(.custom("Inter18pt-Regular", size: 11))
-//                    .foregroundColor(.white.opacity(0.4))
-//                    .fixedSize(horizontal: false, vertical: true)
-//            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -852,3 +869,4 @@ private extension View {
         AddMedicationScreen()
     }
 }
+

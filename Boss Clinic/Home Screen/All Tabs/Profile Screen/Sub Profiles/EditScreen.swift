@@ -2,16 +2,9 @@
 //  EditScreen.swift
 //  Boss Clinic
 //
-//  Created by Faizan Khan on 10/12/26.
-//
-
-import Foundation
-//
-//  EditScreen.swift
-//  Boss Clinic
-//
-//  Edit Medication — same look as AddMedicationScreen, but for one existing
-//  medication, and Save calls the edit API.
+//  Edit Medication — same look and rules as AddMedicationScreen
+//  (Once / Twice / Thrice frequency, fixed timing boxes), but for one
+//  existing medication, and Save calls the edit API.
 //
 
 import SwiftUI
@@ -38,16 +31,43 @@ private extension MedicationTimeEntry {
     }
 }
 
+private extension DoseFrequency {
+    /// Matches a saved frequency: "once_daily" / "twice_daily" / "three_times_daily"
+    /// (also "once" / "twice" / "thrice").
+    /// Older medications were saved with values like "everyday", so if the
+    /// value doesn't match, fall back to the number of saved timings (1, 2 or 3).
+    static func fromSaved(_ value: String?, timingCount: Int) -> DoseFrequency? {
+        if let value {
+            let lowered = value.lowercased()
+            if let match = DoseFrequency.allCases.first(where: {
+                $0.apiValue == lowered || $0.rawValue == lowered
+            }) {
+                return match
+            }
+        }
+        return DoseFrequency.allCases.first { $0.count == timingCount }
+    }
+}
+
 private extension AddMedicationEntry {
     /// Fills the form from an existing medication.
     init(editing medication: ActiveMedication) {
         self.init()
 
         type = (medication.medicineType ?? "").uppercased()
-        frequency = medication.frequency ?? ""   // matched to an API option once the list loads
 
-        let parsedTimes = medication.time.compactMap { MedicationTimeEntry(apiString: $0) }
-        if !parsedTimes.isEmpty { times = parsedTimes }
+        let savedTimes = medication.time.compactMap { MedicationTimeEntry(apiString: $0) }
+        let savedFrequency = DoseFrequency.fromSaved(medication.frequency, timingCount: savedTimes.count)
+
+        // Set the frequency without resetting the times, so the saved times are kept
+        doseFrequency = savedFrequency
+
+        if let savedFrequency {
+            // Keep the saved times if there's one per dose, otherwise use the pre-filled ones
+            times = savedTimes.count == savedFrequency.count ? savedTimes : savedFrequency.defaultTimes
+        } else {
+            times = savedTimes
+        }
 
         startDate = editParseAPIDate(medication.startDate) ?? Date()
         endDate = editParseAPIDate(medication.endDate)
@@ -129,8 +149,6 @@ struct EditScreen: View {
                             entry: $entry,
                             typeOptions: medicationTypeVM.medicationTypes,
                             isLoadingTypes: medicationTypeVM.isLoading,
-                            frequencyOptions: medicationTypeVM.medicationFrequencies,
-                            isLoadingFrequencies: medicationTypeVM.isLoadingFrequencies,
                             onPickDate: openDatePicker
                         )
 
@@ -157,17 +175,12 @@ struct EditScreen: View {
             if medicationTypeVM.medicationTypes.isEmpty {
                 medicationTypeVM.fetchMedicationTypes()
             }
-            if medicationTypeVM.medicationFrequencies.isEmpty {
-                medicationTypeVM.fetchMedicationFrequencies()
-            }
+            // Frequency is a fixed list (Once / Twice / Thrice) — no API call needed.
         }
-        // The saved type / frequency may differ in case or be the label
-        // ("Everyday" vs "everyday"), so match them to the API options once loaded.
+        // The saved type may differ in case or be the label,
+        // so match it to the API options once they load.
         .onChange(of: medicationTypeVM.medicationTypes) { options in
             entry.type = matchedValue(entry.type, in: options)
-        }
-        .onChange(of: medicationTypeVM.medicationFrequencies) { options in
-            entry.frequency = matchedValue(entry.frequency, in: options)
         }
         .onChange(of: medicationTypeVM.isOffline) { offline in
             if offline { showOfflineAlert = true }
@@ -352,8 +365,7 @@ struct EditScreen: View {
 
     private func save() {
         if entry.type.isEmpty { return fail("Please select a medication type.") }
-        if entry.frequency.isEmpty { return fail("Please select a frequency.") }
-        if entry.times.isEmpty { return fail("Please add at least one time.") }
+        if entry.doseFrequency == nil { return fail("Please select a frequency.") }
         if Set(entry.times.map(\.apiValue)).count != entry.times.count {
             return fail("Each medication time must be different.")
         }
@@ -376,9 +388,20 @@ private struct EditMedicineFormCard: View {
     @Binding var entry: AddMedicationEntry
     let typeOptions: [MedicationTypeOption]
     let isLoadingTypes: Bool
-    let frequencyOptions: [MedicationTypeOption]
-    let isLoadingFrequencies: Bool
     let onPickDate: (EditDateField) -> Void
+
+    /// Bridges the String-based dropdown to the DoseFrequency enum.
+    /// Picking a new frequency rebuilds the timing boxes.
+    private var frequencyBinding: Binding<String> {
+        Binding(
+            get: { entry.doseFrequency?.rawValue ?? "" },
+            set: { newValue in
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    entry.setFrequency(DoseFrequency(rawValue: newValue))
+                }
+            }
+        )
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -395,17 +418,16 @@ private struct EditMedicineFormCard: View {
                     .disabled(isLoadingTypes || typeOptions.isEmpty)
                 }
                 FormField("Frequency") {
-                    DropdownField(placeholder: isLoadingFrequencies ? "Loading..." : "Select frequency",
-                                  selection: $entry.frequency,
-                                  options: frequencyOptions.map(\.value),
+                    DropdownField(placeholder: "Select frequency",
+                                  selection: frequencyBinding,
+                                  options: DoseFrequency.allCases.map(\.rawValue),
                                   displayText: { value in
-                                      frequencyOptions.first(where: { $0.value == value })?.label ?? value
+                                      DoseFrequency(rawValue: value)?.label ?? value
                                   })
-                    .disabled(isLoadingFrequencies || frequencyOptions.isEmpty)
                 }
             }
 
-            // Timings (multiple)
+            // Timings — one box per dose, set by the frequency
             timesSection
 
             // Start date / End date
@@ -446,64 +468,49 @@ private struct EditMedicineFormCard: View {
                 .font(.custom("Inter18pt-Regular", size: 13))
                 .foregroundColor(.gray)
 
-            ForEach($entry.times) { $time in
-                let timeID = time.id
+            if entry.times.isEmpty {
 
-                HStack(spacing: 8) {
-                    CompactMenu(title: "\(time.hour)",
-                                options: (1...12).map { "\($0)" }) {
-                        time.hour = Int($0) ?? 12
-                    }
+                Text("Select a frequency to set the timings.")
+                    .font(.custom("Inter18pt-Regular", size: 13))
+                    .foregroundColor(.white.opacity(0.35))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .formFieldStyle()
 
-                    Text(":")
-                        .font(.custom("Inter18pt-SemiBold", size: 14))
-                        .foregroundColor(.white.opacity(0.5))
+            } else {
 
-                    CompactMenu(title: String(format: "%02d", time.minute),
-                                options: (0..<60).map { String(format: "%02d", $0) }) {
-                        time.minute = Int($0) ?? 0
-                    }
+                ForEach($entry.times) { $time in
 
-                    CompactMenu(title: time.period, options: ["AM", "PM"]) {
-                        time.period = $0
-                    }
+                    let index = entry.times.firstIndex(where: { $0.id == time.id }) ?? 0
 
-                    Spacer()
+                    HStack(spacing: 8) {
 
-                    if entry.times.count > 1 {
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                entry.times.removeAll { $0.id == timeID }
-                            }
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundColor(.red.opacity(0.85))
-                                .frame(width: 32, height: 32)
-                                .background(Color.red.opacity(0.12))
-                                .clipShape(Circle())
+                        Text("Dose \(index + 1)")
+                            .font(.custom("Inter18pt-Regular", size: 13))
+                            .foregroundColor(.white.opacity(0.5))
+                            .frame(width: 52, alignment: .leading)
+
+                        CompactMenu(title: "\(time.hour)",
+                                    options: (1...12).map { "\($0)" }) {
+                            time.hour = Int($0) ?? 12
                         }
-                        .buttonStyle(.plain)
+
+                        Text(":")
+                            .font(.custom("Inter18pt-SemiBold", size: 14))
+                            .foregroundColor(.white.opacity(0.5))
+
+                        CompactMenu(title: String(format: "%02d", time.minute),
+                                    options: (0..<60).map { String(format: "%02d", $0) }) {
+                            time.minute = Int($0) ?? 0
+                        }
+
+                        CompactMenu(title: time.period, options: ["AM", "PM"]) {
+                            time.period = $0
+                        }
+
+                        Spacer()
                     }
                 }
             }
-
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    entry.addTime()
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 12, weight: .semibold))
-                    Text("Add Time")
-                        .font(.custom("Inter18pt-SemiBold", size: 13))
-                }
-                .foregroundColor(.white.opacity(0.8))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.top, 2)
         }
     }
 }
@@ -736,3 +743,4 @@ private extension View {
             )
     }
 }
+

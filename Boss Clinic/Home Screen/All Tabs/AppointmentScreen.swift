@@ -295,9 +295,9 @@ struct AppointmentScreen: View {
 
     // MARK: - Helpers
 
-    /// "1 CREAM · Everyday"
+    /// "1 Cream · Once daily"
     private func subtitle(for medication: ActiveMedication) -> String {
-        let dosePart = [medication.dose, medication.medicineType]
+        let dosePart = [medication.dose, medication.medicineType?.capitalized]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
@@ -309,7 +309,7 @@ struct AppointmentScreen: View {
             .joined(separator: " · ")
     }
 
-    /// "every_two_days" → "Every two days", "everyday" → "Everyday"
+    /// "twice_daily" → "Twice daily", "everyday" → "Everyday"
     private func readableFrequency(_ value: String?) -> String {
         guard let value, !value.isEmpty else { return "" }
         let spaced = value.replacingOccurrences(of: "_", with: " ").lowercased()
@@ -362,6 +362,13 @@ private struct MedicationCard: View {
                             .font(.custom("Inter18pt-Regular", size: 14))
                             .foregroundColor(.white.opacity(0.5))
                             .lineLimit(1)
+
+                        // "Start 2026-12-11 · End 2026-12-13"
+                        Text(dateLine)
+                            .font(.custom("Inter18pt-Regular", size: 13))
+                            .foregroundColor(.white.opacity(0.4))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
 
                     Spacer()
@@ -374,10 +381,6 @@ private struct MedicationCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-
-            Divider()
-                .background(Color.white.opacity(0.1))
-                .padding(.horizontal, 16)
 
             // Bottom: Edit / Delete
             HStack(spacing: 12) {
@@ -424,7 +427,8 @@ private struct MedicationCard: View {
                 }
                 .buttonStyle(.plain)
             }
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16)
         }
         .background(
             RoundedRectangle(cornerRadius: 20)
@@ -434,6 +438,19 @@ private struct MedicationCard: View {
             RoundedRectangle(cornerRadius: 20)
                 .stroke(Color.white.opacity(0.1), lineWidth: 1)
         )
+    }
+
+    // MARK: Dates
+
+    /// "Start 2026-12-11 · End 2026-12-13"
+    private var dateLine: String {
+        "Start \(apiDate(medication.startDate)) · End \(apiDate(medication.endDate))"
+    }
+
+    /// "2026-12-11T16:00:00.000000Z" or "2026-12-11" → "2026-12-11"
+    private func apiDate(_ value: String?) -> String {
+        guard let value, value.count >= 10 else { return "-" }
+        return String(value.prefix(10))
     }
 }
 
