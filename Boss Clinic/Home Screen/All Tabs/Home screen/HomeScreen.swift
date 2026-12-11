@@ -159,7 +159,7 @@ struct HomeScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20)
             .padding(.top, 12)
-            .padding(.bottom, 32)
+            .padding(.bottom, 50)
         }
         .refreshable {
             await refreshDashboard()
@@ -634,6 +634,7 @@ struct HomeQuickActionCard: View {
         .buttonStyle(.plain)
     }
 }
+
 
 
 
