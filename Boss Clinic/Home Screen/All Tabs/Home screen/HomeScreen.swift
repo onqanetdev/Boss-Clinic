@@ -645,7 +645,7 @@ struct HomeTodayScheduleSection: View {
     let schedules: [TodaySchedule]
 
     /// Rows shown on the home screen; "View all" opens the full list.
-    private let previewCount = 3
+    private let previewCount = 5
     @State private var showAllSchedules = false
 
     private var visibleSchedules: [TodaySchedule] {
@@ -659,14 +659,14 @@ struct HomeTodayScheduleSection: View {
 
                 Spacer()
 
-                if schedules.count > previewCount {
+                //if schedules.count > previewCount {
                     Button("View all") {
                         showAllSchedules = true
                     }
                     .font(.custom("Inter18pt-Regular", size: 16))
                     .foregroundColor(HomeTheme.secondary)
                     .buttonStyle(.plain)
-                }
+                //}
             }
 
             if schedules.isEmpty {
@@ -770,6 +770,23 @@ struct HomeSectionTitle: View {
     }
 }
 
+//struct RefillSectionView: View {
+//
+//    let refillReminders: [RefillReminder]
+//    let onRefillTapped: (RefillReminder) -> Void
+//    let onNotNowTapped: (RefillReminder) -> Void
+//
+//    var body: some View {
+//        ForEach(refillReminders) { medication in
+//            RefillReminderCardView(
+//                medication: medication,
+//                onTappedRefill: { onRefillTapped(medication) },
+//                onTappedNotNow: { onNotNowTapped(medication) }
+//            )
+//        }
+//    }
+//}
+
 struct RefillSectionView: View {
 
     let refillReminders: [RefillReminder]
@@ -777,15 +794,23 @@ struct RefillSectionView: View {
     let onNotNowTapped: (RefillReminder) -> Void
 
     var body: some View {
-        ForEach(refillReminders) { medication in
-            RefillReminderCardView(
-                medication: medication,
-                onTappedRefill: { onRefillTapped(medication) },
-                onTappedNotNow: { onNotNowTapped(medication) }
-            )
+        if !refillReminders.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+
+                HomeSectionTitle(title: "Refill reminders")
+
+                ForEach(refillReminders) { medication in
+                    RefillReminderCardView(
+                        medication: medication,
+                        onTappedRefill: { onRefillTapped(medication) },
+                        onTappedNotNow: { onNotNowTapped(medication) }
+                    )
+                }
+            }
         }
     }
 }
+
 
 struct HiddenNavigationLink<Destination: View>: View {
 

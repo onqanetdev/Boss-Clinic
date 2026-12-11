@@ -13,34 +13,47 @@ struct NewsletterDetailScreen: View {
 
     let newsletter: Newsletter
 
+    /// A usable image URL, or nil when the newsletter has no image.
+    private var imageURL: URL? {
+        guard let imageURLString = newsletter.image,
+              !imageURLString.trimmingCharacters(in: .whitespaces).isEmpty else {
+            return nil
+        }
+        return URL(string: imageURLString)
+    }
+
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
 
-                if let imageURLString = newsletter.image,
-                   !imageURLString.isEmpty,
-                   let url = URL(string: imageURLString) {
-
-                    AsyncImage(url: url) { phase in
-                        switch phase {
-                        case .success(let image):
-                            image
-                                .resizable()
-                                .scaledToFill()
-                        case .failure:
-                            EmptyView()
-                        case .empty:
-                            ProgressView()
-                                .frame(maxWidth: .infinity)
-                        @unknown default:
-                            EmptyView()
+                // MARK: Image (or placeholder)
+                Group {
+                    if let url = imageURL {
+                        AsyncImage(url: url) { phase in
+                            switch phase {
+                            case .success(let image):
+                                image
+                                    .resizable()
+                                    .scaledToFill()
+                            case .failure:
+                                noImagePlaceholder
+                            case .empty:
+                                ProgressView()
+                                    .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    .background(Color.white.opacity(0.06))
+                            @unknown default:
+                                noImagePlaceholder
+                            }
                         }
+                    } else {
+                        noImagePlaceholder
                     }
-                    .frame(height: 220)
-                    .frame(maxWidth: .infinity)
-                    .clipped()
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
                 }
+                .frame(height: 220)
+                .frame(maxWidth: .infinity)
+                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: 16))
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text(newsletter.subject ?? "Newsletter")
@@ -64,6 +77,27 @@ struct NewsletterDetailScreen: View {
         .background(Color.black.ignoresSafeArea())
         .navigationTitle("Newsletter")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    // MARK: - No image placeholder
+
+    /// Shown when there's no image, the URL is invalid, or the image fails to load.
+    private var noImagePlaceholder: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "photo")
+                .font(.system(size: 36, weight: .regular))
+                .foregroundColor(.white.opacity(0.35))
+
+            Text("No image available")
+                .font(.custom("Inter18pt-Regular", size: 13))
+                .foregroundColor(.white.opacity(0.35))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.white.opacity(0.06))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(Color.white.opacity(0.08), lineWidth: 1)
+        )
     }
 
     /// Formats sentAt/createdAt ("2026-07-28T...") into "Jul 28, 2026"
@@ -103,3 +137,4 @@ struct NewsletterDetailScreen: View {
         )
     )
 }
+
